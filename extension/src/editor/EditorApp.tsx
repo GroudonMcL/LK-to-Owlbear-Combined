@@ -1,42 +1,45 @@
-import { footprintCells, type PageDetails } from "@lkob/shared";
-import { ImageOff, Wand2, X } from "lucide-react";
+// The token editor: Token Maker (tokenmaker.uk) in a frame, with the page's
+// pictures and the Owlbear choices beside it. Token Maker does the look (frame,
+// colour, cut-out, effects, label) and the creature size; this window sends it
+// the picture and turns what it hands back into a linked Owlbear token.
+
+import { footprintCells, type PageDetails, type PageImage, type SizeCategory } from "@lkob/shared";
+import { ImageOff, RefreshCw, Wand2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiClient, ApiError, describeError } from "../lib/api";
 import { createToken } from "../lib/createToken";
 import { lookupExisting } from "../lib/existing";
 import { newImportId } from "../lib/links";
 import { dropAccess, playerApi, readAccess } from "../lib/playerAccess";
-import { saveSettings, useSettings } from "../lib/settings";
+import { saveSettings, useSettings, type Placement, type TokenHosting } from "../lib/settings";
+import { TOKEN_MAKER_EMBED_URL, TOKEN_MAKER_URL, TokenMakerBridge, type TokenMakerState } from "../lib/tokenMaker";
 import type { Platform } from "../platform/types";
-import { Banner, BrandMark, Button, IconButton, Spinner, useTheme } from "../ui/components";
+import { Banner, BrandMark, Button, Field, IconButton, Segmented, Spinner, useTheme } from "../ui/components";
 import { useAuthedImage } from "../ui/useAuthedImage";
-import { Controls, type OutputSettings, type TokenInfo } from "./Controls";
-import { clampTransform, imageClipPolygon, initialTransform } from "./geometry";
-import { adjustedCopy, decodeWorkingImage, releaseWorkingImage, type WorkingImage } from "./imageLoad";
-import { DEFAULT_ADJUSTMENTS, DEFAULT_TRANSFORM, type FramePreset, type ImageAdjustments, type ImageTransform, type TokenStyle } from "./model";
-import { loadLook, saveLook } from "./persist";
-import { renderToken } from "./render";
-import { Stage } from "./Stage";
 
 const params = new URLSearchParams(location.search);
 /** A player making a token: public pages only, saved to their own Owlbear storage, never hidden. */
 const player = params.get("player") === "1";
 
-type DupPrompt = null | { kind: "exists"; count: number } | { kind: "unknown"; message: string };
+/** The extension server takes tokens up to 2048 px a side. */
+const MAX_SIDE = 2048;
+/** How long Token Maker may take to start before the window says it can't reach it. */
+const LOAD_TIMEOUT_MS = 25_000;
 
-async function exportPng(source: WorkingImage | null, style: TokenStyle, transform: ImageTransform, size: number): Promise<Blob> {
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  try {
-    renderToken(canvas.getContext("2d")!, size, source, style, transform);
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
-    if (!blob) throw new Error("Your browser could not encode the token image.");
-    return blob;
-  } finally {
-    canvas.width = 0;
-    canvas.height = 0;
-  }
+type Layer = "CHARACTER" | "MOUNT" | "PROP";
+type DupPrompt = null | { kind: "exists"; count: number } | { kind: "unknown"; message: string };
+type FrameState = "loading" | "ready" | "failed";
+
+const SQUARE_LABEL = (n: number) => (n < 1 ? `${n} square` : `${n}×${n} squares`);
+
+/** One of the page's pictures, to send to Token Maker. */
+function PictureThumb({ api, projectId, resourceId, image, selected, onSelect }: { api: ApiClient; projectId: string; resourceId: string; image: PageImage; selected: boolean; onSelect: () => void }) {
+  const state = useAuthedImage(api, projectId, resourceId, image.id);
+  return (
+    <button type="button" className="strip-thumb" aria-pressed={selected} aria-label={`Use ${image.label}`} title={image.label} onClick={onSelect}>
+      {state.status === "ready" ? <img src={state.url} alt="" draggable={false} /> : state.status === "error" ? <ImageOff /> : <span className="skeleton" />}
+    </button>
+  );
 }
 
 export function EditorApp({ platform }: { platform: Platform }) {
@@ -56,48 +59,40 @@ export function EditorApp({ platform }: { platform: Platform }) {
   const [attempt, setAttempt] = useState(0);
   const image = useAuthedImage(api, projectId, resourceId, imageId || null, attempt);
 
-  const [working, setWorking] = useState<WorkingImage | null>(null);
-  const [decodeError, setDecodeError] = useState<string | null>(null);
-  const [adjustments, setAdjustments] = useState<ImageAdjustments>(DEFAULT_ADJUSTMENTS);
-  const [adjusted, setAdjusted] = useState<WorkingImage | null>(null);
-
-  const [look, setLook] = useState(loadLook);
-  const style = look.style;
-  const [transform, setTransform] = useState<ImageTransform>(DEFAULT_TRANSFORM);
-  const [token, setToken] = useState<TokenInfo>({
-    name: "",
-    size: "medium",
-    customCells: 1,
-    layer: "CHARACTER",
-    visible: true,
-  });
-  const [output, setOutput] = useState<OutputSettings>({
-    exportSize: settings.exportSize,
-    hosting: settings.hosting,
-    placement: settings.placement,
-  });
+  const [layer, setLayer] = useState<Layer>("CHARACTER");
+  const [visible, setVisible] = useState(true);
+  const [hosting, setHosting] = useState<TokenHosting>(settings.hosting);
+  const [placement, setPlacement] = useState<Placement>(settings.placement);
+  const [pxPerSquare, setPxPerSquare] = useState(settings.exportSize);
   const [hostingAvailable, setHostingAvailable] = useState(true);
+
+  // Token Maker in its frame.
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const [frameKey, setFrameKey] = useState(0);
+  const [frameState, setFrameState] = useState<FrameState>("loading");
+  const [tm, setTm] = useState<TokenMakerState | null>(null);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const sentFirst = useRef(false);
+  const sentImage = useRef<string | null>(null);
 
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   const [dupPrompt, setDupPrompt] = useState<DupPrompt>(null);
   const creatingRef = useRef(false);
   // The popover already asked when the GM chose "Create another".
   const allowDuplicate = useRef(params.get("dup") === "1");
   const importId = useMemo(newImportId, []);
 
-  const clip = useMemo(() => imageClipPolygon(style), [style]);
-  const clipRef = useRef(clip);
-  clipRef.current = clip;
-
-  // Page details: title, images, detected size.
+  // Page details: title, pictures, detected size.
   useEffect(() => {
     if (!api) return;
     api
       .page(projectId, resourceId)
       .then((details) => {
         setPage(details);
-        setToken((t) => ({ ...t, name: t.name || details.name, size: details.size?.category ?? "medium" }));
+        setImageId((id) => id || details.images[0]?.id || "");
       })
       .catch((err) => {
         setPageError(describeError(err));
@@ -109,77 +104,87 @@ export function EditorApp({ platform }: { platform: Platform }) {
       .catch(() => undefined);
   }, [api, platform, projectId, resourceId]);
 
-  // Decode the selected image into a bounded working copy.
+  const createRef = useRef<() => Promise<void>>(async () => undefined);
+  const bridge = useMemo(
+    () =>
+      new TokenMakerBridge(() => frameRef.current?.contentWindow ?? null, {
+        onReady: () => setFrameState("ready"),
+        onSubmit: () => void createRef.current(),
+        onState: setTm,
+      }),
+    // A reloaded frame gets a new bridge.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [frameKey],
+  );
+  useEffect(() => () => bridge.dispose(), [bridge]);
+
+  // Token Maker never said it was ready: offline, blocked, or the address is wrong.
   useEffect(() => {
-    if (image.status !== "ready") return;
-    let cancelled = false;
-    setDecodeError(null);
-    decodeWorkingImage(image.blob)
-      .then((w) => {
-        if (cancelled) return releaseWorkingImage(w);
-        setAdjusted(null);
-        setWorking(w);
-        setTransform(initialTransform(w.width, w.height, clipRef.current));
+    if (frameState !== "loading") return;
+    const timer = setTimeout(() => setFrameState((s) => (s === "loading" ? "failed" : s)), LOAD_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [frameState, frameKey]);
+
+  const reloadFrame = () => {
+    sentImage.current = null;
+    setTm(null);
+    setFrameState("loading");
+    setFrameKey((k) => k + 1);
+  };
+
+  // Send the chosen picture once both it and Token Maker are ready. The first one brings the page's name and size.
+  useEffect(() => {
+    if (frameState !== "ready" || image.status !== "ready" || !page || sentImage.current === imageId) return;
+    sentImage.current = imageId;
+    const first = !sentFirst.current;
+    sentFirst.current = true;
+    const category: SizeCategory = page.size?.category ?? "medium";
+    const label = page.images.find((i) => i.id === imageId)?.label ?? page.name;
+    setSending(true);
+    setSendError(null);
+    bridge
+      .load({
+        image: image.blob,
+        fileName: `${label}.${(image.blob.type.split("/")[1] || "png").replace("jpeg", "jpg")}`,
+        ...(first
+          ? {
+              name: page.name,
+              size:
+                category === "gargantuan" && settings.gargantuanCells !== 4
+                  ? { preset: "custom", squares: footprintCells(category, { gargantuanCells: settings.gargantuanCells }) }
+                  : { preset: category },
+            }
+          : {}),
       })
-      .catch((err) => !cancelled && setDecodeError(describeError(err)));
-    return () => {
-      cancelled = true;
-    };
-  }, [image]);
+      .catch((err: unknown) => {
+        sentImage.current = null;
+        setSendError(describeError(err));
+      })
+      .finally(() => setSending(false));
+  }, [bridge, frameState, image, imageId, page, settings.gargantuanCells]);
 
-  // Adjustments are applied off the hot path, once sliders settle.
-  useEffect(() => {
-    if (!working) return;
-    const t = setTimeout(() => setAdjusted(adjustedCopy(working, adjustments)), 120);
-    return () => clearTimeout(t);
-  }, [working, adjustments]);
-
-  // Free a replaced working image once React has committed its successor
-  // (adjusted copies are small enough to leave to the garbage collector).
-  const previousWorking = useRef<WorkingImage | null>(null);
-  useEffect(() => {
-    const old = previousWorking.current;
-    previousWorking.current = working;
-    if (old && old !== working) requestAnimationFrame(() => requestAnimationFrame(() => releaseWorkingImage(old)));
-  }, [working]);
-  useEffect(() => () => releaseWorkingImage(previousWorking.current), []);
-
-  const source = adjusted ?? working;
-
-  // Changing the frame can change the region the image must cover.
-  useEffect(() => {
-    if (source) setTransform((t) => clampTransform(t, source.width, source.height, clip));
-  }, [clip, source]);
-
-  const updateStyle = useCallback((patch: Partial<TokenStyle>, presetId?: string | null) => {
-    setLook((current) => {
-      const next = { style: { ...current.style, ...patch }, presetId: presetId === undefined ? current.presetId : presetId };
-      saveLook(next);
-      return next;
-    });
-  }, []);
-
-  const onStyle = (patch: Partial<TokenStyle>) => {
-    // Editing frame properties turns a preset into a custom look; shape and spacing don't.
-    const framePatch = "frame" in patch || "frameColor" in patch || "borderWidth" in patch;
-    updateStyle(patch, framePatch ? null : undefined);
+  const onHosting = (value: TokenHosting) => {
+    setHosting(value);
+    saveSettings({ hosting: value });
   };
-  const onPreset = (preset: FramePreset) => updateStyle(preset.style, preset.id);
-  const onTransform = (t: ImageTransform) => source && setTransform(clampTransform(t, source.width, source.height, clip));
-  const onOutput = (patch: Partial<OutputSettings>) => {
-    setOutput((o) => ({ ...o, ...patch }));
-    saveSettings(patch); // remembered as the default for next time
+  const onPlacement = (value: Placement) => {
+    setPlacement(value);
+    saveSettings({ placement: value });
+  };
+  const onPx = (value: 256 | 512 | 1024) => {
+    setPxPerSquare(value);
+    saveSettings({ exportSize: value });
   };
 
-  const cells = token.size === "custom" ? token.customCells : footprintCells(token.size, { gargantuanCells: settings.gargantuanCells });
-
-  const close = () => void platform.closeEditor();
+  const close = useCallback(() => void platform.closeEditor(), [platform]);
+  const effectiveHosting: TokenHosting = player ? "owlbear" : hosting;
 
   const create = async () => {
-    if (creatingRef.current || !page || !source) return;
+    if (creatingRef.current || !page || frameState !== "ready" || !tm?.hasArt) return;
     creatingRef.current = true;
     setCreating(true);
     setCreateError(null);
+    setWarning(null);
     try {
       if (!(await platform.isSceneReady())) throw new Error("Open a scene in Owlbear Rodeo first.");
       if (!allowDuplicate.current) {
@@ -194,26 +199,28 @@ export function EditorApp({ platform }: { platform: Platform }) {
         }
       }
       setDupPrompt(null);
-      const png = await exportPng(source, style, transform, output.exportSize);
+      const token = await bridge.export(pxPerSquare, MAX_SIDE);
+      if (token.warning) setWarning(token.warning);
+      const name = token.name.trim() || page.name;
       const result = await createToken(platform, api, {
         projectId,
         resourceId,
         pageTitle: page.name,
-        name: token.name.trim() || page.name,
-        png,
-        pixelSize: output.exportSize,
-        cells,
-        layer: token.layer,
-        visible: player ? true : token.visible,
-        hosting: player ? "owlbear" : output.hosting,
-        placement: output.placement,
+        name,
+        png: token.png,
+        pixelSize: token.width,
+        cells: token.squares,
+        layer,
+        visible: player ? true : visible,
+        hosting: effectiveHosting,
+        placement,
         importId,
       });
       if (result.status === "saved") {
-        await platform.notify(`Save ${token.name.trim() || page.name} in Owlbear's dialog, then drag it from Assets onto the map.`, "INFO");
+        await platform.notify(`Save ${name} in Owlbear's dialog, then drag it from Assets onto the map.`, "INFO");
       }
       if (result.status === "created" || result.status === "already-created") {
-        await platform.notify(`Created ${token.name.trim() || page.name}.`, "SUCCESS");
+        await platform.notify(`Created ${name}.`, "SUCCESS");
       }
       close();
     } catch (err) {
@@ -223,73 +230,46 @@ export function EditorApp({ platform }: { platform: Platform }) {
       setCreating(false);
     }
   };
-
-  // Ctrl/Cmd+Enter creates; Escape closes.
-  const createRef = useRef(create);
   createRef.current = create;
+
+  // Escape closes (keys pressed inside Token Maker stay there).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void createRef.current();
-      if (e.key === "Escape" && !(e.target instanceof HTMLInputElement)) void platform.closeEditor();
+      if (e.key === "Escape" && !(e.target instanceof HTMLInputElement)) close();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [platform]);
+  }, [close]);
 
-  // Small live thumbnail for the footer.
-  const footRef = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const t = setTimeout(() => {
-      const c = footRef.current;
-      if (!c) return;
-      c.width = 76;
-      c.height = 76;
-      renderToken(c.getContext("2d")!, 76, source, style, transform);
-    }, 150);
-    return () => clearTimeout(t);
-  }, [source, style, transform]);
-
-  let overlay = null;
+  let notice = null;
   if (!api) {
-    overlay = player ? (
+    notice = player ? (
       <Banner tone="warn" title="Not allowed yet">Ask the GM again from the LegendKeeper popover: their permission has run out.</Banner>
     ) : (
       <Banner tone="warn" title="Not connected">Connect LegendKeeper in the extension's Settings first.</Banner>
     );
   } else if (image.status === "error") {
-    overlay = (
-      <Banner
-        tone="danger"
-        title="This image couldn't be loaded"
-        actions={image.retryable && <Button size="sm" onClick={() => setAttempt((a) => a + 1)}>Retry</Button>}
-      >
+    notice = (
+      <Banner tone="danger" title="This picture couldn't be loaded" actions={image.retryable && <Button size="sm" onClick={() => setAttempt((a) => a + 1)}>Retry</Button>}>
         {image.message}
       </Banner>
     );
-  } else if (decodeError) {
-    overlay = (
-      <Banner tone="danger" title="Unsupported image">
-        <span className="row" style={{ gap: 6 }}>
-          <ImageOff size={14} /> {decodeError}
-        </span>
+  } else if (sendError) {
+    notice = (
+      <Banner tone="danger" title="Token Maker couldn't open this picture" actions={<Button size="sm" onClick={() => { setSendError(null); setAttempt((a) => a + 1); }}>Retry</Button>}>
+        {sendError}
       </Banner>
-    );
-  } else if (!working) {
-    overlay = (
-      <div className="row muted" style={{ background: "rgba(0,0,0,.4)", padding: "8px 14px", borderRadius: 999 }}>
-        <Spinner /> Loading artwork…
-      </div>
     );
   }
 
-  const sizeLabel = token.size === "custom" ? "Custom" : token.size[0].toUpperCase() + token.size.slice(1);
+  const ready = frameState === "ready" && !!tm?.hasArt && !sending;
 
   return (
     <div className="editor">
       <header className="editor-header">
         <BrandMark />
         <div style={{ minWidth: 0, flex: 1 }}>
-          <div className="eyebrow">Token editor</div>
+          <div className="eyebrow">Token editor · Token Maker</div>
           <h1 className="title">{page?.name ?? (pageError ? "Page unavailable" : "Loading…")}</h1>
         </div>
         <IconButton label="Close editor" onClick={close}>
@@ -298,50 +278,111 @@ export function EditorApp({ platform }: { platform: Platform }) {
       </header>
 
       <div className="editor-main">
-        <Stage source={source} style={style} transform={transform} clip={clip} onChange={onTransform} overlay={overlay} />
-        <aside className="panel" aria-label="Token settings">
-          {pageError && (
-            <div style={{ padding: "12px 14px 0" }}>
-              <Banner tone="danger" title="Couldn't load the page">{pageError}</Banner>
+        <div className="tm-stage">
+          <iframe
+            key={frameKey}
+            ref={frameRef}
+            className="tm-frame"
+            title="Token Maker"
+            src={TOKEN_MAKER_EMBED_URL}
+            allow="clipboard-write"
+            referrerPolicy="no-referrer"
+          />
+          {frameState !== "ready" && (
+            <div className="tm-cover">
+              {frameState === "loading" ? (
+                <div className="row muted">
+                  <Spinner /> Opening Token Maker…
+                </div>
+              ) : (
+                <Banner tone="danger" title="Token Maker didn't open" actions={<Button size="sm" icon={<RefreshCw />} onClick={reloadFrame}>Try again</Button>}>
+                  The token editor is Token Maker, from {new URL(TOKEN_MAKER_URL).host}. Check your connection, and that nothing in the browser blocks that site.
+                </Banner>
+              )}
             </div>
           )}
-          {api && (
-            <Controls
-              api={api}
-              projectId={projectId}
-              resourceId={resourceId}
-              images={page?.images ?? []}
-              imageId={imageId}
-              onImage={setImageId}
-              source={source}
-              style={style}
-              onStyle={onStyle}
-              presetId={look.presetId}
-              onPreset={onPreset}
-              transform={transform}
-              onTransform={onTransform}
-              adjustments={adjustments}
-              onAdjustments={(patch) => setAdjustments((a) => ({ ...a, ...patch }))}
-              token={token}
-              onToken={(patch) => setToken((t) => ({ ...t, ...patch }))}
-              detectedSize={page?.size ?? null}
-              cells={cells}
-              output={output}
-              onOutput={onOutput}
-              hostingAvailable={hostingAvailable}
-              player={player}
-            />
+          {frameState === "ready" && sending && (
+            <div className="tm-sending row muted small">
+              <Spinner /> Sending the picture…
+            </div>
           )}
+        </div>
+
+        <aside className="panel" aria-label="Owlbear token">
+          <div className="panel-scroll scroll stack">
+            {pageError && <Banner tone="danger" title="Couldn't load the page">{pageError}</Banner>}
+            {notice}
+            {api && page && page.images.length > 0 && (
+              <Field label="Picture" hint="From the page. Token Maker can also take one of your own.">
+                <div className="image-strip image-strip-wrap">
+                  {page.images.map((img) => (
+                    <PictureThumb key={img.id} api={api} projectId={projectId} resourceId={resourceId} image={img} selected={img.id === imageId} onSelect={() => setImageId(img.id)} />
+                  ))}
+                </div>
+              </Field>
+            )}
+            {page && page.images.length === 0 && <div className="small muted">This page has no pictures. Add one in Token Maker.</div>}
+            <Field label="Layer">
+              <Segmented
+                label="Layer"
+                fill
+                value={layer}
+                onChange={setLayer}
+                options={[
+                  { value: "CHARACTER", label: "Character" },
+                  { value: "MOUNT", label: "Mount" },
+                  { value: "PROP", label: "Prop" },
+                ]}
+              />
+            </Field>
+            {!player && (
+              <label className="check">
+                <input type="checkbox" checked={!visible} onChange={(e) => setVisible(!e.target.checked)} />
+                Hidden from players
+              </label>
+            )}
+            <Field label="Resolution" hint="Pixels per grid square. Big tokens are kept to 2048 px.">
+              <Segmented label="Resolution" fill value={pxPerSquare} onChange={onPx} options={([256, 512, 1024] as const).map((n) => ({ value: n, label: `${n}` }))} />
+            </Field>
+            {player ? (
+              <div className="small muted">Owlbear asks where to save the token in your storage. Then drag it from Assets onto the map; it links to this page.</div>
+            ) : (
+              <Field label="Image hosting" hint={hosting === "owlbear" ? "Owlbear asks where to save the token. Then drag it from Assets onto the map; it links to this page." : undefined}>
+                <Segmented
+                  label="Image hosting"
+                  fill
+                  value={hosting}
+                  onChange={onHosting}
+                  options={[
+                    { value: "backend", label: hostingAvailable ? "Extension server" : "Server (off)" },
+                    { value: "owlbear", label: "Owlbear storage" },
+                  ]}
+                />
+              </Field>
+            )}
+            {!player && hosting === "backend" && (
+              <Field label="Placement">
+                <Segmented
+                  label="Placement"
+                  fill
+                  value={placement}
+                  onChange={onPlacement}
+                  options={[
+                    { value: "center", label: "Centre of view" },
+                    { value: "manual", label: "Click to place" },
+                  ]}
+                />
+              </Field>
+            )}
+          </div>
         </aside>
       </div>
 
       <footer className="editor-footer">
-        <canvas ref={footRef} aria-hidden />
         <div className="summary">
-          <strong>{token.name || page?.name || "Token"}</strong>
+          <strong>{tm?.name || page?.name || "Token"}</strong>
           <span className="faint small">
-            {sizeLabel} · {cells < 1 ? "½ square" : `${cells}×${cells} squares`} · {output.exportSize} px ·{" "}
-            {output.placement === "manual" ? "click to place" : "centre of view"}
+            {tm ? SQUARE_LABEL(tm.squares) : "Size from Token Maker"} · {pxPerSquare} px a square · {effectiveHosting === "owlbear" ? "Owlbear storage" : placement === "manual" ? "click to place" : "centre of view"}
           </span>
         </div>
         {dupPrompt && (
@@ -374,6 +415,7 @@ export function EditorApp({ platform }: { platform: Platform }) {
             {createError}
           </Banner>
         )}
+        {warning && !createError && !dupPrompt && <Banner tone="warn">{warning}</Banner>}
         <Button variant="ghost" onClick={close}>
           Cancel
         </Button>
@@ -382,9 +424,9 @@ export function EditorApp({ platform }: { platform: Platform }) {
           size="lg"
           icon={<Wand2 />}
           loading={creating}
-          disabled={!page || !source || !api}
+          disabled={!page || !ready}
           onClick={() => void create()}
-          title="Create token (Ctrl+Enter)"
+          title="Create the token in Owlbear (Token Maker's Add to Owlbear button does the same)"
         >
           {createError ? "Try again" : "Create token"}
         </Button>

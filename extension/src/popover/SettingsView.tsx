@@ -273,7 +273,7 @@ export function SettingsView({ platform, onDone }: { platform: Platform; onDone:
               ]}
             />
           </Field>
-          <Field label="Token resolution">
+          <Field label="Token resolution" hint="Pixels per grid square. Big tokens are kept to 2048 px.">
             <Segmented
               label="Token resolution"
               fill

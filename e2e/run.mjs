@@ -104,6 +104,57 @@ async function main() {
   const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
   const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, deviceScaleFactor: 1 });
   const consoleErrors = [];
+  // A stand-in for Token Maker's embed page (tokenmaker.uk/token-maker/embed), speaking its messages:
+  // it takes a picture, shows what it was sent, lets the test change the size and look, and
+  // exports a PNG of squares × pixels per square, kept within maxSide.
+  await context.route("https://tokenmaker.uk/**", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><body style="margin:0;font:14px sans-serif;background:#1b1d24;color:#eee;padding:12px">
+        <h1>Fake Token Maker</h1><p id="got">No picture yet</p>
+        <button id="large">Large</button> <button id="recolour">Recolour</button> <button id="add" disabled>Add to Owlbear</button>
+        <script>
+          const SIZES = { tiny: 0.5, small: 0.8, medium: 1, large: 2, huge: 3, gargantuan: 4 };
+          const doc = { name: "", preset: "medium", squares: 1, hasArt: false, hue: 20 };
+          let host = null;
+          const send = (m) => host && parent.postMessage(m, host);
+          const state = () => {
+            document.getElementById("got").textContent = doc.hasArt ? "Art: " + doc.name + " · " + doc.preset + " · " + doc.squares : "No picture yet";
+            document.getElementById("add").disabled = !doc.hasArt || !host;
+            send({ type: "tokenmaker:embed-state", name: doc.name, squares: doc.squares, preset: doc.preset, hasArt: doc.hasArt });
+          };
+          document.getElementById("large").onclick = () => { doc.preset = "large"; doc.squares = 2; state(); };
+          document.getElementById("recolour").onclick = () => { doc.hue = (doc.hue + 137) % 360; };
+          document.getElementById("add").onclick = () => send({ type: "tokenmaker:embed-submit" });
+          addEventListener("message", async (e) => {
+            if (e.source !== parent) return;
+            if (!host) host = e.origin;
+            if (e.origin !== host) return;
+            const m = e.data;
+            if (m.type === "tokenmaker:embed-load") {
+              if (!(m.image instanceof Blob) || !m.image.size) return send({ type: "tokenmaker:embed-error", id: m.id, message: "No picture." });
+              window.lastLoad = { name: m.name, size: m.size, fileName: m.fileName, hostName: m.hostName, bytes: m.image.size };
+              if (m.name) doc.name = m.name;
+              if (m.size) { doc.preset = m.size.preset; doc.squares = m.size.squares ?? SIZES[m.size.preset] ?? 1; }
+              doc.hasArt = true;
+              send({ type: "tokenmaker:embed-loaded", id: m.id });
+              state();
+            } else if (m.type === "tokenmaker:embed-export") {
+              const px = Math.min(m.pxPerSquare || 512, Math.floor((m.maxSide || 4096) / doc.squares));
+              const side = Math.round(doc.squares * px);
+              const c = document.createElement("canvas");
+              c.width = c.height = side;
+              const g = c.getContext("2d");
+              g.fillStyle = "hsl(" + doc.hue + " 60% 45%)";
+              g.beginPath(); g.arc(side / 2, side / 2, side / 2 - 2, 0, Math.PI * 2); g.fill();
+              const png = await new Promise((r) => c.toBlob(r, "image/png"));
+              send({ type: "tokenmaker:embed-exported", id: m.id, png, width: side, height: side, name: doc.name, squares: doc.squares, preset: doc.preset, warning: null });
+            }
+          });
+          parent.postMessage({ type: "tokenmaker:embed-ready", version: 1 }, "*");
+        </script>`,
+    }),
+  );
   // A stand-in for LegendKeeper's public view: a single-page app that pushes history entries.
   await context.route("https://www.legendkeeper.com/**", (route) =>
     route.fulfill({
@@ -216,7 +267,7 @@ async function main() {
     await page.setViewportSize(size);
     await pop.getByRole("button", { name: "Edit token" }).click();
     const small = page.frameLocator('iframe[data-modal$="/editor"]');
-    await small.locator(".token-layer").waitFor();
+    await small.frameLocator("iframe.tm-frame").getByText("Art: ").waitFor();
     const frameBox = await page.locator('iframe[data-modal$="/editor"]').boundingBox();
     const createBox = await small.getByRole("button", { name: "Create token" }).boundingBox();
     check(
@@ -231,12 +282,20 @@ async function main() {
   await page.setViewportSize({ width: 1400, height: 900 });
   await pop.getByRole("button", { name: "Edit token" }).click();
   const modal = page.frameLocator('iframe[data-modal$="/editor"]');
-  await modal.locator(".token-layer").waitFor();
-  await modal.getByText("Loading artwork").waitFor({ state: "detached" });
-  check("Runes, Nature and Construct frames offered", (await modal.getByRole("button", { name: "Runes" }).count()) === 1 && (await modal.getByRole("button", { name: "Nature" }).count()) === 1 && (await modal.getByRole("button", { name: "Construct" }).count()) === 1 && (await modal.getByRole("button", { name: "Barbarian" }).count()) === 0);
-  await modal.getByRole("button", { name: "Arcane" }).click();
-  await modal.getByRole("button", { name: "Large", exact: true }).click();
-  await page.waitForTimeout(400);
+  const tm = modal.frameLocator("iframe.tm-frame");
+  const tmFrame = () => page.frames().find((f) => f.url().startsWith("https://tokenmaker.uk/"));
+  await tm.getByText("Art: ").waitFor();
+  check("the editor frames Token Maker's embed page", (await modal.locator("iframe.tm-frame").getAttribute("src")) === "https://tokenmaker.uk/token-maker/embed");
+  const sent = await tmFrame().evaluate(() => window.lastLoad);
+  check(
+    "the chosen picture goes to Token Maker with the page's name and detected size",
+    sent.name === "Goblin Boss" && sent.size?.preset === "small" && sent.hostName === "Owlbear" && sent.bytes > 0,
+    JSON.stringify(sent),
+  );
+  check("the editor offers the page's pictures beside Token Maker", (await modal.locator(".strip-thumb").count()) === 5);
+  await tm.getByRole("button", { name: "Large" }).click();
+  await modal.getByText("2×2 squares").waitFor();
+  check("the footer follows Token Maker's size", true);
   await shot("03-editor");
   await modal.getByRole("button", { name: "Create token" }).dblclick();
   await page.waitForFunction(() => window.host.state.items.length > 0 && !document.querySelector("iframe.modal"), null, { timeout: 15_000 });
@@ -295,12 +354,11 @@ async function main() {
 
   console.log("Placement: click to place, and cancel");
   await pop.getByRole("button", { name: "Edit token" }).click();
-  await modal.getByText("Loading artwork").waitFor({ state: "detached" });
-  await modal.getByText("Output").click();
+  await tm.getByText("Art: ").waitFor();
   await modal.getByRole("button", { name: "Click to place" }).click();
-  await modal.getByRole("button", { name: "Create token" }).click();
+  await tm.getByRole("button", { name: "Add to Owlbear" }).click();
   await page.waitForFunction(() => window.host.state.activeMode?.endsWith("/place-mode"), null, { timeout: 10_000 });
-  check("placement tool activated", true);
+  check("Token Maker's own Add to Owlbear button creates the token too", true);
   await host(() => window.host.moveTool(320, 260));
   await page.waitForTimeout(500);
   check("ghost preview follows the pointer", (await host(() => window.host.state.localItems.length)) === 1);
@@ -313,8 +371,8 @@ async function main() {
 
   await host(() => window.host.deleteItems(window.host.state.items.map((i) => i.id)));
   await pop.getByRole("button", { name: "Edit token" }).click();
-  await modal.getByText("Loading artwork").waitFor({ state: "detached" });
-  await modal.getByRole("button", { name: "Engraved" }).click(); // a different image than before, so it is newly stored
+  await tm.getByText("Art: ").waitFor();
+  await tm.getByRole("button", { name: "Recolour" }).click(); // a different image than before, so it is newly stored
   await modal.getByRole("button", { name: "Create token" }).click();
   try {
     await page.waitForFunction(() => window.host.state.activeMode?.endsWith("/place-mode"), null, { timeout: 10_000 });
@@ -337,8 +395,8 @@ async function main() {
 
   console.log("Owlbear storage hosting");
   await pop.getByRole("button", { name: "Edit token" }).click();
-  await modal.getByText("Loading artwork").waitFor({ state: "detached" });
-  await modal.getByText("Output").click();
+  await tm.getByText("Art: ").waitFor();
+  await tm.getByRole("button", { name: "Recolour" }).click();
   await modal.getByRole("button", { name: "Owlbear storage" }).click();
   check("placement choice hidden for Owlbear storage", (await modal.getByRole("button", { name: "Click to place" }).count()) === 0);
   await modal.getByRole("button", { name: "Create token" }).click();
@@ -347,7 +405,7 @@ async function main() {
   state = await host(() => window.host.state);
   const upload = state.uploads[0];
   check("only Owlbear's upload dialog opens: no image picker, nothing placed yet", !state.pickerOpened && state.items.length === 0);
-  check("upload carried the footprint dpi", upload.grid?.dpi === 512);
+  check("upload carried the footprint dpi (Small is 0.8 squares in Token Maker)", Math.abs(upload.grid?.dpi - 512) < 1, String(upload.grid?.dpi));
   check(
     "upload carries the serif name label",
     upload.textItemType === "LABEL" && upload.text?.plainText === "Goblin Boss" && upload.text.style?.fontFamily === "serif" && upload.text.style?.fontSize === 18,
@@ -614,8 +672,7 @@ async function main() {
   check("players see a public page's art", (await playerPop.locator(".image-card").count()) === 5);
   await playerPop.getByRole("button", { name: "Edit token" }).click();
   const playerEditor = player.frameLocator('iframe[data-modal$="/editor"]');
-  await playerEditor.locator(".token-layer").waitFor();
-  await playerEditor.getByText("Loading artwork").waitFor({ state: "detached" });
+  await playerEditor.frameLocator("iframe.tm-frame").getByText("Art: ").waitFor();
   check("players can't hide their tokens or host them on the server", (await playerEditor.getByText("Hidden from players").count()) === 0 && (await playerEditor.getByRole("button", { name: "Extension server" }).count()) === 0);
   await playerEditor.getByRole("button", { name: "Create token" }).click();
   await player.waitForFunction(() => window.host.state.uploads.length > 0, null, { timeout: 10_000 });

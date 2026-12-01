@@ -19,6 +19,7 @@ export interface Settings {
   projectName: string;
   hosting: TokenHosting;
   placement: Placement;
+  /** Token resolution: pixels per grid square (bigger tokens are kept to 2048 px a side). */
   exportSize: 256 | 512 | 1024;
   /** Squares per side for Gargantuan creatures. */
   gargantuanCells: number;

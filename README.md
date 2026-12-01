@@ -7,8 +7,8 @@ An [Owlbear Rodeo](https://www.owlbear.rodeo) extension for campaigns kept in
   to read its LegendKeeper page in a panel inside Owlbear or in a new tab. Works for the GM
   and for players.
 - **Token importer** (from *LegendKeeper Token Importer*): search a page, pick an image,
-  crop and frame it, and the token lands in the scene with the page's title, its creature
-  size and a link back to the page.
+  style it in [Token Maker](https://tokenmaker.uk) inside Owlbear, and the token lands in
+  the scene with the page's title, its creature size and a link back to the page.
 - **Scene text links**: write a page's name in an Owlbear note or Text item and the
   extension links it. Right-click the note for **LegendKeeper pages**, or see every page
   the scene mentions in the toolbar popover, and click to read the page inside Owlbear.
@@ -166,26 +166,28 @@ GM allows it:
   or an alias (for example "Tiamat" for *Tiamat (God Template clip)*) are listed too, and
   **Use existing** links one to the page instead of importing a new token. Copies, renamed pages, deleted tokens, tokens in other scenes, broken link
   data and failed lookups are all handled explicitly.
-- **Token editor.** It fits the window: on a small screen or a tablet it opens smaller,
-  or full screen, with the preview above the controls. A large live preview with drag, wheel or pinch zoom around the
-  cursor, rotation, flip, fit/fill/reset, and a dimmed view of the art outside the frame.
-  There are five shapes and 17 frames, in two groups, all built the way **Stamped** (the
-  default) is: a band lit from the top left, a pressed-in inner step, a drop shadow and a
-  shadow cast onto the art.
-  - **Classic**: Stamped, Gilded, Engraved, Arcane, Infernal, Polished and No frame.
-  - **Textures**: Oak, Magma, Harlequin, Knotwork, Starfield, Runes (large glowing
-    runes), Nature (vines and leaves) and Construct (brass with a toothed inner edge,
-    like a ring gear, and gears).
-
-  Every frame takes any colour, thickness, spacing, backing and opacity. Outer spacing
-  starts at 10%, which leaves room for the drop shadow. **Keep the frame filled** starts
-  off, so the art can be moved freely. There are also brightness/contrast/saturation
-  controls and flat-background removal. The export comes from the same renderer as the
-  preview. To see every frame on one sheet, run
-  `npx tsx extension/scripts/frame-sheet.ts frames.png`.
+- **Token editor: Token Maker.** **Edit token** opens [Token Maker](https://tokenmaker.uk)
+  inside Owlbear, with the chosen picture already in it and the token named after the
+  page. Everything Token Maker does is there: 300+ frames, shapes, colour fixes, the AI
+  cut-out, backgrounds, effects, decorations, labels and presets. Beside it are the
+  page's other pictures (click one to send it instead) and the Owlbear choices: layer,
+  hidden from players, resolution (pixels per grid square), hosting and placement.
+  **Create token**, or Token Maker's own **Add to Owlbear** button, makes the token.
+  - The creature size is set in Token Maker (its Export tab), starting from the size found
+    on the page. Token Maker draws Small creatures at 0.8 of a square, so they cover a
+    little less than a square on the map.
+  - Big tokens are kept to 2048 px a side, the most the extension server takes.
+  - Token Maker remembers your look and presets between tokens, but only inside Owlbear:
+    browsers keep a site's saved data separate for each site that shows it in a frame, so
+    presets saved on tokenmaker.uk itself don't appear here. Move them with Token Maker's
+    preset share code or file.
+  - Token Maker must be reachable (it is a separate site). To use your own copy, build the
+    extension with `VITE_TOKEN_MAKER_URL=https://your-copy.example`; that copy needs the
+    `/token-maker/embed` address and the headers that let other sites frame it.
 - **Automatic size.** A `Size` field, a `Size: Large` line, or a statblock line such as
-  `Large dragon, chaotic evil` sets the footprint: Tiny ½, Small/Medium 1, Large 2,
-  Huge 3, Gargantuan 4 (configurable). You can always override it.
+  `Large dragon, chaotic evil` sets the starting size in Token Maker: Tiny, Small, Medium,
+  Large, Huge or Gargantuan (4 squares, or what **Gargantuan footprint** in Settings says).
+  Change it in Token Maker's Export tab.
 - **Name label.** Every new token is labelled with its name, in a serif face at size 18.
 - **Placement.** Drop at the centre of your view, or click to place with a live preview.
   Right-click a linked token → **LK Token Art** to jump back to its page in the importer.
@@ -337,6 +339,10 @@ extension. Code layout:
   are refused. Bodies are size-capped and sniffed. Set `LK_ASSET_HOSTS` (a Worker variable)
   to pin LegendKeeper's asset host.
 - Private page art reaches the editor as `blob:` URLs and never gets a public URL.
+- The editor hands the chosen picture to Token Maker in its frame with `postMessage`, to
+  Token Maker's origin only, and takes messages only from that frame and origin. Token
+  Maker works on the picture in the browser and uploads nothing; the finished PNG comes
+  back the same way and goes to the extension server or Owlbear storage as before.
 - **Player passes** are signed by the Worker with a key derived from `LKOB_ACCESS_TOKENS`.
   Each names one project and expires after 12 hours. A pass opens only
   `/api/player/projects/<project>/pages/…` for pages in the stored public list, with

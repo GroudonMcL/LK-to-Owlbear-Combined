@@ -40,7 +40,8 @@ const PANEL_MARGIN = 8;
 const MIN_PANEL_WIDTH = 320;
 
 /** The editor's preferred size, and the space it leaves around itself in a smaller window. */
-const EDITOR_SIZE = { width: 1120, height: 760 };
+// Token Maker in the editor wants about 1024 px of its own for its full layout, beside the Owlbear panel.
+const EDITOR_SIZE = { width: 1400, height: 900 };
 const EDITOR_GUTTER = 48;
 
 export const obrPlatform: Platform = {
