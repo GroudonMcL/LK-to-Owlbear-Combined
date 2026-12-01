@@ -6,6 +6,7 @@ import { linkKey } from "../lib/links";
 import type { Platform } from "../platform/types";
 import { Banner, Button, Empty, IconButton, useDebounced } from "../ui/components";
 import { PageRow } from "../ui/PageRow";
+import { PageActions } from "./PageActions";
 import { recentPages, type RecentPage } from "./recent";
 import { useSceneLinks } from "./useSceneLinks";
 
@@ -180,8 +181,8 @@ export function SearchView({
         )}
 
         {state.kind === "idle" && recent.length === 0 && (
-          <Empty icon={<Search />} title="Find a page to import">
-            Search your LegendKeeper project for a creature, NPC or item. Its art becomes a token.
+          <Empty icon={<Search />} title="Find a page">
+            Search your LegendKeeper project for a creature, NPC or item, then open the page, look through its pictures, or make tokens from its art.
           </Empty>
         )}
 
@@ -212,7 +213,7 @@ export function SearchView({
                   index={index}
                   active={index === active}
                   onHover={() => setActive(index)}
-                  onClick={() => onOpen(page)}
+                  actions={<PageActions platform={platform} projectId={projectId} page={page} onTokens={() => onOpen(page)} />}
                   details={hit?.match && <Snippet match={hit.match} />}
                   meta={
                     (count > 0 || (hit && hit.tags.length > 0)) && (

@@ -1,20 +1,18 @@
 // The Owlbear side panel for "Open LK Page" and scene-text links. It shows
-// LegendKeeper's public view of the page, framed, or, for the GM, the page as
-// read from LegendKeeper's API (hidden pages, secrets and DM notes included).
-// The full app (and so editing) refuses to be framed (X-Frame-Options: DENY),
-// so it opens in a tab.
+// LegendKeeper's public view of the page, framed. The full app (and so
+// editing, hidden pages and DM notes) refuses to be framed
+// (X-Frame-Options: DENY), so it opens in a tab.
 
-import { ArrowLeft, ChevronLeft, ChevronRight, EyeOff, House, PenLine, SquareArrowOutUpRight, Users, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, EyeOff, House, PenLine, SquareArrowOutUpRight, Users, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Role } from "../lib/pageLists";
 import { savePanelWidth } from "../lib/panelWidth";
-import { openPicker } from "../lib/open";
+import { openSharePicker } from "../lib/open";
 import { askToOpenForEveryone, openForEveryone } from "../lib/share";
 import { appPageUrl, publicPageUrl, tabUrl } from "../lib/urls";
 import { PANEL_POPOVER_ID } from "../platform/channels";
 import type { Platform } from "../platform/types";
-import { AppHeader, Empty, IconButton, Segmented, useTheme } from "../ui/components";
-import { ContentView } from "./ContentView";
+import { AppHeader, Empty, IconButton, useTheme } from "../ui/components";
 import {
   canGoBack,
   canGoForward,
@@ -32,17 +30,10 @@ const name = params.get("name") ?? "LegendKeeper page";
 const hidden = params.get("hidden") === "1";
 /** The project has a public view to frame. */
 const isPublic = params.get("public") === "1";
-/** "content": the page as read from the API (GM only); otherwise the public view. */
-const requestedView = params.get("view") === "content" ? "content" : "public";
-
-type View = "content" | "public";
 
 export function PanelApp({ platform }: { platform: Platform }) {
   useTheme(platform);
   const [role, setRole] = useState<Role | null>(null);
-  const [view, setView] = useState<View>(requestedView);
-  // Pages opened from mentions inside the API view, most recent last.
-  const [trail, setTrail] = useState<{ resourceId: string; name: string }[]>([]);
   // The framed public view moved to a page the panel can't name (it's another site).
   const [frameAway, setFrameAway] = useState(false);
   useEffect(() => {
@@ -52,36 +43,18 @@ export function PanelApp({ platform }: { platform: Platform }) {
       .catch(() => setRole("PLAYER"));
   }, [platform]);
 
-  const current = trail.at(-1) ?? { resourceId, name };
-  const currentHidden = trail.length ? false : hidden;
-  // Players only ever get the public view. The GM gets the API view where the public view can't help.
-  const effective: View = role === "GM" && (view === "content" || !isPublic || currentHidden) ? "content" : "public";
-  const canSwitch = role === "GM" && isPublic && !currentHidden && trail.length === 0;
-
   // The GM's link opens the full app, with DM notes; players' the public view.
-  const fullPageUrl = tabUrl(role ?? "PLAYER", projectId, current.resourceId, isPublic);
+  const fullPageUrl = tabUrl(role ?? "PLAYER", projectId, resourceId, isPublic);
   // Everyone may try the editor: LegendKeeper lets in project members who may edit.
-  const appUrl = appPageUrl(projectId, current.resourceId);
+  const appUrl = appPageUrl(projectId, resourceId);
 
   let body;
   if (role === null) body = <main className="app-body" />;
-  else if (effective === "content") {
-    body = (
-      <main className="app-body" style={{ padding: 0 }}>
-        <ContentView
-          key={current.resourceId}
-          projectId={projectId}
-          resourceId={current.resourceId}
-          hidden={currentHidden}
-          onMention={(id, label) => setTrail((t) => [...t, { resourceId: id, name: label }])}
-        />
-      </main>
-    );
-  } else if (hidden) {
+  else if (hidden || !isPublic) {
     body = (
       <main className="app-body">
-        <Empty icon={<EyeOff />} title="This page is hidden">
-          LegendKeeper's public view can't show “{name}”. Open it in LegendKeeper instead.
+        <Empty icon={<EyeOff />} title={hidden ? "This page is hidden" : "This project isn't public"}>
+          LegendKeeper's public view can't show “{name}”. {role === "GM" ? "Use Edit in LegendKeeper to read it there." : "Open it in LegendKeeper instead."}
         </Empty>
       </main>
     );
@@ -90,12 +63,7 @@ export function PanelApp({ platform }: { platform: Platform }) {
   return (
     <div className="app">
       <ResizeHandle platform={platform} />
-      <AppHeader title={<span title={current.name}>{current.name}</span>} sub="LegendKeeper">
-        {trail.length > 0 && (
-          <IconButton label="Back" onClick={() => setTrail((t) => t.slice(0, -1))}>
-            <ArrowLeft />
-          </IconButton>
-        )}
+      <AppHeader title={<span title={name}>{name}</span>} sub="LegendKeeper">
         <a className="btn btn-sm btn-collapse" href={appUrl} target="_blank" rel="noopener noreferrer" aria-label="Edit in LegendKeeper" title={role === "GM" ? "Open the page in LegendKeeper's editor, in a new tab" : "Open the page in LegendKeeper's editor, in a new tab (needs edit access to the project)"}>
           <PenLine /> <span className="btn-label">Edit in LegendKeeper</span>
         </a>
@@ -108,20 +76,20 @@ export function PanelApp({ platform }: { platform: Platform }) {
           type="button"
           className="btn btn-sm btn-collapse"
           aria-label="Open for everyone"
-          disabled={role === null || currentHidden}
+          disabled={role === null || hidden}
           title={
-            currentHidden
+            hidden
               ? "This page is hidden from players in LegendKeeper"
               : role === "GM"
                 ? "Open this page for everyone in the room"
                 : "Ask the GM to open this page for everyone"
           }
           onClick={() => {
-            if (effective === "public" && frameAway) {
-              void openPicker(platform, "", "", "share");
+            const page = { projectId, resourceId, name };
+            if (frameAway) {
+              void openSharePicker(platform, page);
               return;
             }
-            const page = { projectId, resourceId: current.resourceId, name: current.name };
             const share = role === "GM" ? openForEveryone : askToOpenForEveryone;
             void share(platform, page).catch((err: unknown) => platform.notify(`Couldn't share the page: ${String(err)}`, "ERROR"));
           }}
@@ -132,20 +100,6 @@ export function PanelApp({ platform }: { platform: Platform }) {
           <X />
         </IconButton>
       </AppHeader>
-      {canSwitch && (
-        <div style={{ padding: "6px 12px 0" }}>
-          <Segmented
-            label="Show"
-            fill
-            value={effective}
-            onChange={setView}
-            options={[
-              { value: "content", label: "Full page (GM)" },
-              { value: "public", label: "Public view" },
-            ]}
-          />
-        </div>
-      )}
       {body}
     </div>
   );

@@ -23,6 +23,7 @@ export default defineConfig({
         textmenu: resolve(__dirname, "textmenu.html"),
         tab: resolve(__dirname, "tab.html"),
         share: resolve(__dirname, "share.html"),
+        gallery: resolve(__dirname, "gallery.html"),
       },
     },
   },

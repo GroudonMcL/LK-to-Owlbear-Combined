@@ -14,7 +14,11 @@ function initial(name: string): string {
   return (name.trim().match(/[\p{L}\p{N}]/u)?.[0] ?? "?").toUpperCase();
 }
 
-/** One page in a result list: icon tile, name, folder path, then any extra lines and badges. */
+/**
+ * One page in a result list: icon tile, name, folder path, then any extra
+ * lines and badges. With `actions` the row isn't one button: the buttons at
+ * its end each do their own thing, and `onClick` (if any) is for the keyboard.
+ */
 export function PageRow({
   name,
   path,
@@ -23,6 +27,7 @@ export function PageRow({
   index,
   details,
   meta,
+  actions,
   onClick,
   onHover,
 }: {
@@ -33,9 +38,37 @@ export function PageRow({
   index: number;
   details?: ReactNode;
   meta?: ReactNode;
-  onClick: () => void;
+  actions?: ReactNode;
+  onClick?: () => void;
   onHover: () => void;
 }) {
+  const content = (
+    <>
+      <span className="result-icon" style={{ background: colorFor({ name, iconColor }) }}>
+        {initial(name)}
+      </span>
+      <span className="result-main">
+        <span className="result-name">{name}</span>
+        {path.length > 0 && <span className="result-path">{path.join(" › ")}</span>}
+        {details}
+      </span>
+      {meta && <span className="result-meta">{meta}</span>}
+    </>
+  );
+  if (actions) {
+    return (
+      <div
+        className="result result-static"
+        role="option"
+        aria-selected={active}
+        style={{ animationDelay: `${Math.min(index, 8) * 18}ms` }}
+        onMouseEnter={onHover}
+      >
+        {content}
+        <span className="result-actions">{actions}</span>
+      </div>
+    );
+  }
   return (
     <button
       type="button"
@@ -46,15 +79,7 @@ export function PageRow({
       onMouseEnter={onHover}
       onClick={onClick}
     >
-      <span className="result-icon" style={{ background: colorFor({ name, iconColor }) }}>
-        {initial(name)}
-      </span>
-      <span className="result-main">
-        <span className="result-name">{name}</span>
-        {path.length > 0 && <span className="result-path">{path.join(" › ")}</span>}
-        {details}
-      </span>
-      {meta && <span className="result-meta">{meta}</span>}
+      {content}
     </button>
   );
 }

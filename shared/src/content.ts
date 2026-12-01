@@ -56,3 +56,33 @@ export interface PageContent {
   warnings: string[];
   fetchedAt: string;
 }
+
+function runsOf(block: ContentBlock): ContentRun[] {
+  switch (block.kind) {
+    case "paragraph":
+    case "heading":
+    case "task":
+      return block.runs;
+    case "quote":
+    case "box":
+      return block.children.flatMap(runsOf);
+    case "list":
+      return block.items.flat().flatMap(runsOf);
+    case "table":
+      return block.rows.flat().flatMap((cell) => cell.text);
+    case "keyValue":
+      return block.rows.flatMap((row) => row.runs);
+    default:
+      return [];
+  }
+}
+
+/** The ids of the other pages a page mentions, in reading order, each once. */
+export function mentionedPages(content: Pick<PageContent, "id" | "sidebar" | "documents">): string[] {
+  const seen = new Set<string>();
+  const blocks = [...content.documents.flatMap((d) => d.blocks), ...content.sidebar];
+  for (const run of blocks.flatMap(runsOf)) {
+    if (run.mention && run.mention !== content.id) seen.add(run.mention);
+  }
+  return [...seen];
+}

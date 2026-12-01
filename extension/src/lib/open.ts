@@ -3,7 +3,7 @@
 
 import type { PageList } from "@lkob/shared";
 import type { Item } from "@owlbear-rodeo/sdk";
-import { extensionUrl, PANEL_POPOVER_ID, PICKER_MODAL_ID, TAB_MODAL_ID } from "../platform/channels";
+import { extensionUrl, GALLERY_MODAL_ID, PANEL_POPOVER_ID, PICKER_MODAL_ID, TAB_MODAL_ID } from "../platform/channels";
 import type { Platform } from "../platform/types";
 import { createLink, LINK_KEY, parseLink } from "./links";
 import { resolveToken } from "./match";
@@ -46,6 +46,23 @@ export function linkToken(platform: Platform, item: Item): Promise<void> {
 
 export function openPicker(platform: Platform, itemId: string, query: string, mode: PickerMode): Promise<void> {
   return platform.openModal(PICKER_MODAL_ID, extensionUrl("picker.html", { item: itemId, q: query, mode }), 480, 600);
+}
+
+/** A window of a page's pictures, to look through and enlarge (players: public pages, with the GM's say-so). */
+export function openGallery(platform: Platform, projectId: string, page: { id: string; name: string }, player: boolean): Promise<void> {
+  const url = extensionUrl("gallery.html", { project: projectId, resource: page.id, name: page.name, ...(player ? { player: "1" } : {}) });
+  return platform.openModal(GALLERY_MODAL_ID, url, 1040, 760);
+}
+
+/**
+ * "Open for everyone" after the side panel's framed page moved on: the frame
+ * is another site, so the page it shows now can't be read. The picker starts
+ * from the page the panel opened and the pages it links to, which is where a
+ * click inside the frame most often leads.
+ */
+export function openSharePicker(platform: Platform, from: { resourceId: string; name: string }): Promise<void> {
+  const url = extensionUrl("picker.html", { mode: "share", from: from.resourceId, fromName: from.name });
+  return platform.openModal(PICKER_MODAL_ID, url, 480, 600);
 }
 
 /**

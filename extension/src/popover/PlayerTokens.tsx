@@ -9,6 +9,7 @@ import { requestAccess, type PlayerAccess } from "../lib/playerAccess";
 import type { Platform } from "../platform/types";
 import { Banner, Button, IconButton, Spinner } from "../ui/components";
 import { PageRow } from "../ui/PageRow";
+import { PageActions } from "./PageActions";
 import type { PageRef } from "./SearchView";
 
 function timeLeft(expiresAt: string): string {
@@ -103,8 +104,16 @@ export function PlayerTokens({
               iconColor={p.iconColor}
               active={false}
               index={i}
-              onClick={() => onOpen({ id: p.id, name: p.name, path: p.path })}
               onHover={() => undefined}
+              actions={
+                <PageActions
+                  platform={platform}
+                  projectId={access.projectId}
+                  page={{ id: p.id, name: p.name, path: p.path }}
+                  player
+                  onTokens={() => onOpen({ id: p.id, name: p.name, path: p.path })}
+                />
+              }
             />
           ))}
         </div>

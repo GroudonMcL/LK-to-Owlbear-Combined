@@ -127,7 +127,7 @@ export const mockPlatform: Platform = {
   async openModal(id, url, width, height) {
     const target = new URL(url);
     target.searchParams.set("mock", "1");
-    mockFrame(`mock-${id}`, target.href, { left: "50%", top: "50%", width: `${width}px`, height: `${height}px`, transform: "translate(-50%, -50%)" });
+    mockFrame(`mock-${id}`, target.href, { left: "50%", top: "50%", width: `min(${width}px, calc(100vw - 48px))`, height: `min(${height}px, calc(100vh - 48px))`, transform: "translate(-50%, -50%)" });
   },
   async closeModal(id) {
     window.top!.document.getElementById(`mock-${id}`)?.remove();

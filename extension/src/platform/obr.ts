@@ -111,7 +111,16 @@ export const obrPlatform: Platform = {
   closeEditor: () => OBR.modal.close(EDITOR_MODAL_ID),
 
   roomId: () => OBR.room.id,
-  openModal: (id, url, width, height) => OBR.modal.open({ id, url, width, height }),
+  async openModal(id, url, width, height) {
+    // Never larger than the window, so a big modal isn't cut off on a small screen.
+    const [vw, vh] = await Promise.all([OBR.viewport.getWidth(), OBR.viewport.getHeight()]).catch(() => [width + EDITOR_GUTTER, height + EDITOR_GUTTER]);
+    await OBR.modal.open({
+      id,
+      url,
+      width: Math.round(Math.max(240, Math.min(width, vw - EDITOR_GUTTER))),
+      height: Math.round(Math.max(160, Math.min(height, vh - EDITOR_GUTTER))),
+    });
+  },
   closeModal: (id) => OBR.modal.close(id),
 
   async openSidePanel(id, url, maxWidth) {

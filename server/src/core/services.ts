@@ -11,6 +11,7 @@ import type {
   SearchResponse,
   StoredPageList,
 } from "@lkob/shared";
+import { mentionedPages } from "@lkob/shared";
 import { InFlight, TtlCache } from "./cache.js";
 import { HttpError } from "./errors.js";
 import { sniffImageMime, type RasterMime } from "./imageSniff.js";
@@ -469,21 +470,7 @@ export class PageService {
     );
 
     const extracted = await extractPage({ resource, documents, boards });
-    const details: PageDetails = {
-      projectId,
-      id: resource.id,
-      name: resource.name,
-      tags: resource.tags ?? [],
-      aliases: resource.aliases ?? [],
-      updatedAt: resource.updatedAt ?? null,
-      documents: (resource.documents ?? [])
-        .filter((d) => !d.deletedAt)
-        .map((d) => ({ id: d.id, name: d.name, type: d.type })),
-      images: extracted.images.map(({ url: _url, ...image }) => image),
-      size: extracted.size,
-      warnings,
-      fetchedAt: new Date().toISOString(),
-    };
+    const fetchedAt = new Date().toISOString();
     const content: PageContent = {
       projectId,
       id: resource.id,
@@ -503,7 +490,23 @@ export class PageService {
         .filter((d) => !d.deletedAt && d.type !== "page" && d.type !== "blank")
         .map((d) => d.name),
       warnings,
-      fetchedAt: details.fetchedAt,
+      fetchedAt,
+    };
+    const details: PageDetails = {
+      projectId,
+      id: resource.id,
+      name: resource.name,
+      tags: resource.tags ?? [],
+      aliases: resource.aliases ?? [],
+      updatedAt: resource.updatedAt ?? null,
+      documents: (resource.documents ?? [])
+        .filter((d) => !d.deletedAt)
+        .map((d) => ({ id: d.id, name: d.name, type: d.type })),
+      images: extracted.images.map(({ url: _url, ...image }) => image),
+      size: extracted.size,
+      warnings,
+      links: mentionedPages(content),
+      fetchedAt,
     };
     return { details, content, images: new Map(extracted.images.map((img) => [img.id, img])) };
   }

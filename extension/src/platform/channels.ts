@@ -7,6 +7,7 @@ export const IMPORT_MENU_ID = `${NAMESPACE}/import`;
 export const OPEN_MENU_ID = `${NAMESPACE}/open`;
 export const LINK_MENU_ID = `${NAMESPACE}/link`;
 export const PICKER_MODAL_ID = `${NAMESPACE}/picker`;
+export const GALLERY_MODAL_ID = `${NAMESPACE}/gallery`;
 export const TAB_MODAL_ID = `${NAMESPACE}/tab`;
 export const PANEL_POPOVER_ID = `${NAMESPACE}/panel`;
 export const TEXT_MENU_ID = `${NAMESPACE}/text-pages`;

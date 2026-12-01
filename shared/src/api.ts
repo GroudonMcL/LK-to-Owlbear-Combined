@@ -97,6 +97,8 @@ export interface PageDetails {
   documents: PageDocumentSummary[];
   images: PageImage[];
   size: DetectedSize | null;
+  /** The ids of other pages this page mentions, in reading order (as this audience may see them). */
+  links: string[];
   /** Non-fatal problems, e.g. a document whose blocks could not be read. */
   warnings: string[];
   fetchedAt: string;

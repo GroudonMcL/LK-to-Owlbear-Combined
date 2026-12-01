@@ -30,7 +30,6 @@ ever holds it. The GM's browser holds only the extension's own access password
 | --- | --- |
 | Importer: search, page details, images | Worker, with `LK_API_KEYS` |
 | GM's page list (Open/Link LK Page, scene text, hidden pages included) | Built by the Worker with `LK_API_KEYS`, stored in KV |
-| GM's page reading through the API (hidden pages, **Full page (GM)**) | Worker, with `LK_API_KEYS` |
 | Players' page list (public pages only) | Built by the Worker **without** a key, as an anonymous visitor would see it, stored in KV |
 
 ### Page lists are ready when you join
@@ -78,8 +77,9 @@ time it connects.
 - **Editing pages.** LegendKeeper's app sends `X-Frame-Options: DENY`, so it can't be
   shown inside Owlbear, only in its own tab. A GM who wants edit mode by default should
   set **Open pages in** to **New tab**.
-- **Visibility.** The GM searches every page, with hidden ones flagged, and reads hidden
-  pages in the panel through the API. Players search only public pages, and a GM link to
+- **Visibility.** The GM searches every page, with hidden ones flagged. The panel shows
+  only LegendKeeper's public view, so a hidden page there points to **Edit in
+  LegendKeeper**, where the GM reads it with its DM notes. Players search only public pages, and a GM link to
   a hidden page tells players it isn't public. A private project has no public view, so
   its pages open in a new tab, which works for LegendKeeper members of the project.
 
@@ -99,9 +99,6 @@ time it connects.
   Clicking the note's name shows it on the map.
 - **Clicking a page** opens it exactly as **Open LK Page** opens a token's page: the
   LegendKeeper page itself, in the Owlbear panel or a new tab as each person chose.
-  - The **GM** can switch the panel to **Full page (GM)**, the page as LegendKeeper's API
-    returns it: secrets and the sidebar included. Hidden pages, which the public view
-    can't show, open that way.
   - **Players** match only against public pages, so hidden pages never show up for
     them, and get only LegendKeeper's public view. In a private project, their links
     explain that pages can't be shown to players.
@@ -129,6 +126,11 @@ only see public pages, as always. When a player clicks it, the GM is asked to ap
 first. LegendKeeper's public view is another site in a frame, so the extension can't
 read or set where it is scrolled: everyone opens the page at the top.
 
+For the same reason the panel can't tell which page you moved to after following a link
+inside it. Then **Open for everyone** opens a chooser that starts with the page the panel
+opened and the pages it links to (most moves are a click on one of those), above a search
+for any other page.
+
 ### Players making tokens
 
 A player can search the project's public pages and make tokens from their art, once the
@@ -149,8 +151,12 @@ GM allows it:
 
 ### Token importer (GM)
 
-- **Search & images.** Search your LegendKeeper project, open a page, and see every image
-  on it: sidebar images and image blocks (including those inside infoboxes, layouts,
+- **Search.** Search your LegendKeeper project. Each result has three buttons:
+  **Open** (book) opens the page itself, as Open LK Page does; **Pictures** opens a
+  window of the page's pictures, any of which can be enlarged and stepped through with the
+  arrow keys; **Tokens** shows the page's tokens in this scene and its art to make new
+  ones from. Players the GM has let in get the same buttons on public pages.
+- **Images.** The Tokens view shows every image on the page: sidebar images and image blocks (including those inside infoboxes, layouts,
   tables and secrets) on every page tab, images on board tabs, plus the page image and
   the banner. **Open page** shows the page
   itself.

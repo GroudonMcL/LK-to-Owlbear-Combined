@@ -2,7 +2,6 @@ import type {
   ApiErrorBody,
   ErrorCode,
   HealthResponse,
-  PageContent,
   PageDetails,
   PageListBuildResult,
   PageListBuildStep,
@@ -128,15 +127,6 @@ export class ApiClient {
 
   page(projectId: string, resourceId: string, fresh = false, signal?: AbortSignal): Promise<PageDetails> {
     return this.json(`${this.pagePath(projectId, resourceId)}${fresh ? "?fresh=1" : ""}`, undefined, signal);
-  }
-
-  /** A page's content to read, from LegendKeeper's API (hidden pages and secrets included). */
-  content(projectId: string, resourceId: string, fresh = false, signal?: AbortSignal): Promise<PageContent> {
-    return this.json(
-      `/api/projects/${encodeURIComponent(projectId)}/pages/${encodeURIComponent(resourceId)}/content${fresh ? "?fresh=1" : ""}`,
-      undefined,
-      signal,
-    );
   }
 
   /** The server's stored page list, hidden pages included; "unchanged" if it is still `since`. */

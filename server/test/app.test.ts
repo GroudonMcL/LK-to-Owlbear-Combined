@@ -296,6 +296,7 @@ describe("page details", () => {
     ]);
     expect(overview.blocks.at(-1)).toMatchObject({ kind: "box", tone: "secret", children: [{ kind: "paragraph" }] });
     const details = await (await api(`/api/projects/${PROJECT_ID}/pages/goblin`)).json();
+    expect(details.links).toEqual(["dragon"]);
     const imageIds = details.images.map((i: { id: string }) => i.id);
     const contentImage = overview.blocks.find((b: { kind: string }) => b.kind === "image");
     expect(imageIds).toContain(contentImage.imageId);
