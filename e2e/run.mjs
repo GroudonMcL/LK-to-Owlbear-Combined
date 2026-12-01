@@ -229,9 +229,25 @@ async function main() {
   await gallery.locator(".gallery-card").first().click();
   await gallery.locator(".gallery-zoom img").waitFor();
   await gallery.getByRole("button", { name: "Next picture" }).click();
-  check("a picture enlarges, and the arrows move between them", (await gallery.locator(".gallery-caption").innerText()).includes("2 of 5"));
+  check("a picture enlarges, and the arrows move between them", (await gallery.locator(".gallery-zoom-title").innerText()).includes("2 of 5"));
+  const galleryFrame = page.locator('iframe[data-modal$="/gallery"]');
+  const fits = await gallery.locator(".gallery-zoom").evaluate((zoom) => {
+    const stage = zoom.querySelector(".gallery-zoom-stage").getBoundingClientRect();
+    const img = zoom.querySelector(".gallery-zoom-stage img").getBoundingClientRect();
+    return img.top >= stage.top - 1 && img.bottom <= stage.bottom + 1 && stage.bottom <= innerHeight + 1 && document.scrollingElement.scrollTop === 0;
+  });
+  check("the enlarged picture fits the window, nothing scrolls under it", fits);
+  const frameBox = await galleryFrame.boundingBox();
+  await page.mouse.move(frameBox.x + frameBox.width / 2, frameBox.y + frameBox.height / 2);
+  await page.mouse.wheel(0, -400);
+  await gallery.locator(".gallery-zoom-level").waitFor();
+  const zoomed = await gallery.locator(".gallery-zoom-stage img").evaluate((img) => new DOMMatrix(getComputedStyle(img).transform).a);
+  check("the scroll wheel zooms into the picture", zoomed > 1.5, String(zoomed));
   await shot("02b-gallery");
-  await gallery.getByRole("button", { name: "Close" }).click();
+  await page.mouse.wheel(0, 2000);
+  await gallery.locator(".gallery-zoom-level").waitFor({ state: "detached" });
+  check("and back out to the whole picture", true);
+  await gallery.locator(".gallery-zoom").getByRole("button", { name: "Close" }).click();
   await goblinRow.getByRole("button", { name: "Tokens for “Goblin Boss”" }).click();
   await pop.getByText("Choose artwork").waitFor();
   await pop.locator(".image-card img").first().waitFor();
@@ -293,6 +309,13 @@ async function main() {
     JSON.stringify(sent),
   );
   check("the editor offers the page's pictures beside Token Maker", (await modal.locator(".strip-thumb").count()) === 5);
+  const thumbLabel = await modal.locator(".strip-thumb").nth(3).getAttribute("title");
+  await modal.locator(".strip-thumb").nth(3).click();
+  const switched = await tmFrame()
+    .waitForFunction((label) => window.lastLoad?.fileName?.startsWith(label), thumbLabel, { timeout: 10_000 })
+    .then(() => true, () => false);
+  check("choosing another picture sends that one to Token Maker straight away", switched, JSON.stringify(await tmFrame().evaluate(() => window.lastLoad)));
+  check("a later picture leaves the token's name and size to Token Maker", (await tmFrame().evaluate(() => window.lastLoad.name === undefined && window.lastLoad.size === undefined)));
   await tm.getByRole("button", { name: "Large" }).click();
   await modal.getByText("2×2 squares").waitFor();
   check("the footer follows Token Maker's size", true);

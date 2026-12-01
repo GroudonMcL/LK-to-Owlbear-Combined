@@ -1,24 +1,9 @@
 .editor {
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: minmax(0, 1fr);
   height: 100%;
   min-height: 0;
   background: var(--paper);
-}
-
-.editor-header {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px 10px 16px;
-  border-bottom: 1px solid var(--border);
-}
-
-.editor-header .title {
-  font-size: 16px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .editor-main {
@@ -210,35 +195,58 @@
 
 
 
-/* Footer ---------------------------------------------------------------- */
+/* Panel head and foot: the page's name and close, then the summary and Create token. */
 
-.editor-footer {
+.panel-head {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  border-top: 1px solid var(--border);
-  background: var(--surface);
+  gap: 8px;
+  padding: 8px 8px 8px 12px;
+  border-bottom: 1px solid var(--border);
 }
 
-.editor-footer .summary {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  flex: 1;
-}
-
-.editor-footer .summary strong {
+.panel-head .title {
+  font-size: 15px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+.panel-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.panel-foot .summary {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.panel-foot .summary strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.panel-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.panel-actions .btn-primary {
+  flex: 1;
+}
 
 @media (max-width: 820px) {
   .editor-main {
     grid-template-columns: 1fr;
-    grid-template-rows: minmax(0, 1fr) minmax(0, 34vh);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 44vh);
   }
   .panel {
     border-left: 0;
@@ -246,27 +254,9 @@
   }
 }
 
-/* Short windows (a laptop with the browser's bars, a tablet on its side): a smaller
-   preview, and the controls beside it keep their own scroll. */
-@media (max-height: 640px) {
-  .editor-header {
-    padding-top: 6px;
-    padding-bottom: 6px;
-  }
-  .editor-footer {
-    padding-top: 6px;
-    padding-bottom: 6px;
-  }
-}
-
 @media (max-width: 820px) and (max-height: 760px) {
   .editor-main {
-    grid-template-rows: minmax(0, 1fr) minmax(0, 30vh);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 40vh);
   }
 }
 
-@media (max-width: 520px) {
-  .editor-footer .summary span {
-    display: none;
-  }
-}

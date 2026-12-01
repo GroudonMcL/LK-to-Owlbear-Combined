@@ -266,17 +266,6 @@ export function EditorApp({ platform }: { platform: Platform }) {
 
   return (
     <div className="editor">
-      <header className="editor-header">
-        <BrandMark />
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <div className="eyebrow">Token editor · Token Maker</div>
-          <h1 className="title">{page?.name ?? (pageError ? "Page unavailable" : "Loading…")}</h1>
-        </div>
-        <IconButton label="Close editor" onClick={close}>
-          <X />
-        </IconButton>
-      </header>
-
       <div className="editor-main">
         <div className="tm-stage">
           <iframe
@@ -309,6 +298,16 @@ export function EditorApp({ platform }: { platform: Platform }) {
         </div>
 
         <aside className="panel" aria-label="Owlbear token">
+          <div className="panel-head">
+            <BrandMark />
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div className="eyebrow">Owlbear token</div>
+              <h1 className="title" title={page?.name}>{page?.name ?? (pageError ? "Page unavailable" : "Loading…")}</h1>
+            </div>
+            <IconButton label="Close editor" onClick={close}>
+              <X />
+            </IconButton>
+          </div>
           <div className="panel-scroll scroll stack">
             {pageError && <Banner tone="danger" title="Couldn't load the page">{pageError}</Banner>}
             {notice}
@@ -375,62 +374,63 @@ export function EditorApp({ platform }: { platform: Platform }) {
               </Field>
             )}
           </div>
+          <div className="panel-foot">
+            <div className="summary">
+              <strong>{tm?.name || page?.name || "Token"}</strong>
+              <span className="faint small">
+                {tm ? SQUARE_LABEL(tm.squares) : "Size from Token Maker"} · {pxPerSquare} px a square · {effectiveHosting === "owlbear" ? "Owlbear storage" : placement === "manual" ? "click to place" : "centre of view"}
+              </span>
+            </div>
+            {dupPrompt && (
+              <Banner
+                tone="warn"
+                title={dupPrompt.kind === "exists" ? (dupPrompt.count === 1 ? "A token for this page already exists." : `${dupPrompt.count} tokens for this page exist.`) : "Couldn't check for existing tokens"}
+                actions={
+                  <>
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        allowDuplicate.current = true;
+                        setDupPrompt(null);
+                        void create();
+                      }}
+                    >
+                      Create another anyway
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={close}>
+                      Cancel
+                    </Button>
+                  </>
+                }
+              >
+                {dupPrompt.kind === "unknown" && dupPrompt.message}
+              </Banner>
+            )}
+            {createError && !dupPrompt && (
+              <Banner tone="danger" title="Token not created">
+                {createError}
+              </Banner>
+            )}
+            {warning && !createError && !dupPrompt && <Banner tone="warn">{warning}</Banner>}
+            <div className="panel-actions">
+              <Button variant="ghost" onClick={close}>
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                icon={<Wand2 />}
+                loading={creating}
+                disabled={!page || !ready}
+                onClick={() => void create()}
+                title="Create the token in Owlbear (Token Maker's Add to Owlbear button does the same)"
+              >
+                {createError ? "Try again" : "Create token"}
+              </Button>
+            </div>
+          </div>
         </aside>
       </div>
 
-      <footer className="editor-footer">
-        <div className="summary">
-          <strong>{tm?.name || page?.name || "Token"}</strong>
-          <span className="faint small">
-            {tm ? SQUARE_LABEL(tm.squares) : "Size from Token Maker"} · {pxPerSquare} px a square · {effectiveHosting === "owlbear" ? "Owlbear storage" : placement === "manual" ? "click to place" : "centre of view"}
-          </span>
-        </div>
-        {dupPrompt && (
-          <Banner
-            tone="warn"
-            title={dupPrompt.kind === "exists" ? (dupPrompt.count === 1 ? "A token for this page already exists." : `${dupPrompt.count} tokens for this page exist.`) : "Couldn't check for existing tokens"}
-            actions={
-              <>
-                <Button
-                  size="sm"
-                  onClick={() => {
-                    allowDuplicate.current = true;
-                    setDupPrompt(null);
-                    void create();
-                  }}
-                >
-                  Create another anyway
-                </Button>
-                <Button size="sm" variant="ghost" onClick={close}>
-                  Cancel
-                </Button>
-              </>
-            }
-          >
-            {dupPrompt.kind === "unknown" && dupPrompt.message}
-          </Banner>
-        )}
-        {createError && !dupPrompt && (
-          <Banner tone="danger" title="Token not created">
-            {createError}
-          </Banner>
-        )}
-        {warning && !createError && !dupPrompt && <Banner tone="warn">{warning}</Banner>}
-        <Button variant="ghost" onClick={close}>
-          Cancel
-        </Button>
-        <Button
-          variant="primary"
-          size="lg"
-          icon={<Wand2 />}
-          loading={creating}
-          disabled={!page || !ready}
-          onClick={() => void create()}
-          title="Create the token in Owlbear (Token Maker's Add to Owlbear button does the same)"
-        >
-          {createError ? "Try again" : "Create token"}
-        </Button>
-      </footer>
     </div>
   );
 }

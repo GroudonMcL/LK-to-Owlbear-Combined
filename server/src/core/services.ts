@@ -204,6 +204,13 @@ export interface PageServiceOptions {
   /** LegendKeeper list calls (100 resources each) per build step. */
   listRequestsPerChunk?: number;
   maxSourceImageBytes: number;
+  /**
+   * Most image bytes kept in memory for repeat requests (default 128 MB). A
+   * Cloudflare Worker has 128 MB in all, so it keeps far less: a full cache of
+   * big pictures there ran it out of memory and every call failed until the
+   * Worker restarted.
+   */
+  imageCacheBytes?: number;
   assetHostAllowlist: string[] | null;
   allowInsecureAssetFetch: boolean;
   fetchImage: ImageFetcher;
@@ -271,7 +278,7 @@ export class PageService {
     this.images = new TtlCache({
       ttlMs: 10 * 60_000,
       maxEntries: 300,
-      maxWeight: 128 * 1024 * 1024,
+      maxWeight: options.imageCacheBytes ?? 128 * 1024 * 1024,
       weigh: (img) => img.body.length,
     });
     this.fetchImage = options.fetchImage;

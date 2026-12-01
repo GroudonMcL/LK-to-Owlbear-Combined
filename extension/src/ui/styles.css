@@ -1130,30 +1130,81 @@ a.btn {
 }
 
 .gallery-zoom {
-  position: absolute;
+  position: fixed;
   inset: 0;
+  z-index: 10;
   display: flex;
   flex-direction: column;
   background: var(--canvas);
   animation: fade 0.15s var(--ease);
 }
 
+.gallery-zoom-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 6px;
+  border-bottom: 1px solid var(--border);
+  background: var(--paper);
+  font-size: 12.5px;
+}
+
+.gallery-zoom-title {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gallery-zoom-title svg {
+  vertical-align: -2px;
+}
+
+/* The picture fills the stage, fitted whole; zoom and pan move it with a transform. */
 .gallery-zoom-stage {
+  position: relative;
   flex: 1;
   min-height: 0;
+  overflow: hidden;
   display: grid;
   place-items: center;
-  padding: 12px 48px;
-  cursor: zoom-out;
+  touch-action: none;
 }
 
 .gallery-zoom-stage img {
-  max-width: 100%;
-  max-height: 100%;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
-  border-radius: var(--r-sm);
-  box-shadow: var(--shadow);
-  cursor: default;
+  transform-origin: 0 0;
+  user-select: none;
+}
+
+.gallery-zoom-stage.zoomed {
+  cursor: grab;
+}
+
+.gallery-zoom-stage.zoomed:active {
+  cursor: grabbing;
+}
+
+.gallery-zoom-level {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--paper);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+}
+
+@media (max-width: 560px) {
+  .gallery-zoom-hint {
+    display: none;
+  }
 }
 
 .gallery-nav {
@@ -1172,14 +1223,6 @@ a.btn {
   right: 8px;
 }
 
-.gallery-caption {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 8px 12px;
-  border-top: 1px solid var(--border);
-  font-size: 12.5px;
-}
 
 /* Scene text matches (toolbar popover and context-menu embed) --------------- */
 

@@ -39,6 +39,8 @@ export type AuthedImageState =
   | { status: "ready"; url: string; blob: Blob }
   | { status: "error"; message: string; retryable: boolean };
 
+const LOADING: AuthedImageState = { status: "loading" };
+
 export function useAuthedImage(
   api: ApiClient | null,
   projectId: string,
@@ -46,32 +48,38 @@ export function useAuthedImage(
   imageId: string | null,
   attempt = 0,
 ): AuthedImageState {
-  const [state, setState] = useState<AuthedImageState>({ status: "loading" });
+  const key = `${projectId}/${resourceId}/${imageId ?? ""}/${attempt}`;
+  // Which image the state is for: right after the id changes, the last image's state is still held,
+  // and must not be handed out as the new one's.
+  const [held, setHeld] = useState<{ key: string; state: AuthedImageState }>({ key, state: { status: "loading" } });
 
   useEffect(() => {
     if (!api || !imageId) return;
     const controller = new AbortController();
     let url: string | null = null;
-    setState({ status: "loading" });
+    setHeld({ key, state: { status: "loading" } });
     withSlot(() => api.imageBlob(projectId, resourceId, imageId, controller.signal), controller.signal)
       .then((blob) => {
         if (controller.signal.aborted) return;
         url = URL.createObjectURL(blob);
-        setState({ status: "ready", url, blob });
+        setHeld({ key, state: { status: "ready", url, blob } });
       })
       .catch((err) => {
         if (isAbort(err) || controller.signal.aborted) return;
-        setState({
-          status: "error",
-          message: err instanceof Error ? err.message : "Image failed to load.",
-          retryable: err instanceof ApiError ? err.retryable : true,
+        setHeld({
+          key,
+          state: {
+            status: "error",
+            message: err instanceof Error ? err.message : "Image failed to load.",
+            retryable: err instanceof ApiError ? err.retryable : true,
+          },
         });
       });
     return () => {
       controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [api, projectId, resourceId, imageId, attempt]);
+  }, [api, projectId, resourceId, imageId, attempt, key]);
 
-  return state;
+  return held.key === key ? held.state : LOADING;
 }

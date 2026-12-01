@@ -5,7 +5,7 @@
 
 import type { PageDetails, PageImage } from "@lkob/shared";
 import { ChevronLeft, ChevronRight, ImageOff, Images, LockKeyhole, Maximize2, Minimize2, RefreshCw, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiClient, describeError } from "../lib/api";
 import { playerApi, readAccess } from "../lib/playerAccess";
 import { loadSettings } from "../lib/settings";
@@ -158,54 +158,137 @@ export function GalleryApp({ platform }: { platform: Platform }) {
         title={<span title={page?.name ?? name}>{page?.name ?? name}</span>}
         sub={page ? `${images.length} picture${images.length === 1 ? "" : "s"}` : "Pictures"}
       >
-        {current ? (
-          <IconButton label="Back to all pictures" onClick={() => setOpen(null)}>
-            <Minimize2 />
-          </IconButton>
-        ) : (
-          <IconButton label="Refresh from LegendKeeper" disabled={!api || (!page && error === null)} onClick={() => setAttempt((a) => a + 1)}>
-            <RefreshCw />
-          </IconButton>
-        )}
+        <IconButton label="Refresh from LegendKeeper" disabled={!api || (!page && error === null)} onClick={() => setAttempt((a) => a + 1)}>
+          <RefreshCw />
+        </IconButton>
         <IconButton label="Close" onClick={close}>
           <X />
         </IconButton>
       </AppHeader>
       <main className="app-body" style={{ position: "relative" }}>
         {body}
-        {current && (
-          <div className="gallery-zoom" role="dialog" aria-label={current.label}>
-            <div className="gallery-zoom-stage" onClick={() => setOpen(null)}>
-              {urls[current.id] ? (
-                <img src={urls[current.id]} alt={current.alt ?? current.label} draggable={false} onClick={(e) => e.stopPropagation()} />
-              ) : (
-                <Spinner large />
-              )}
-            </div>
-            {images.length > 1 && (
-              <>
-                <IconButton className="gallery-nav gallery-prev" label="Previous picture" onClick={() => step(-1)}>
-                  <ChevronLeft />
-                </IconButton>
-                <IconButton className="gallery-nav gallery-next" label="Next picture" onClick={() => step(1)}>
-                  <ChevronRight />
-                </IconButton>
-              </>
-            )}
-            <div className="gallery-caption">
+      </main>
+      {current && (
+        <div className="gallery-zoom" role="dialog" aria-label={current.label}>
+          <div className="gallery-zoom-bar">
+            <IconButton label="Back to all pictures" onClick={() => setOpen(null)}>
+              <Minimize2 />
+            </IconButton>
+            <span className="gallery-zoom-title">
               <Images size={13} aria-hidden /> {current.label}
               {current.documentName && !current.label.includes(current.documentName) ? <span className="faint"> · {current.documentName}</span> : null}
               <span className="faint"> · {(open ?? 0) + 1} of {images.length}</span>
-              <span className="spacer" />
-              {urls[current.id] && (
-                <a className="btn btn-sm" href={urls[current.id]} target="_blank" rel="noopener noreferrer" title="Open the picture at full size in a new tab">
-                  <Maximize2 /> Full size
-                </a>
-              )}
-            </div>
+            </span>
+            <span className="faint small gallery-zoom-hint">Scroll to zoom, drag to move</span>
+            {urls[current.id] && (
+              <a className="btn btn-sm" href={urls[current.id]} target="_blank" rel="noopener noreferrer" title="Open the picture at full size in a new tab">
+                <Maximize2 /> Full size
+              </a>
+            )}
+            <IconButton label="Close" onClick={close}>
+              <X />
+            </IconButton>
           </div>
-        )}
-      </main>
+          {urls[current.id] ? (
+            <ZoomView key={current.id} url={urls[current.id]} alt={current.alt ?? current.label} />
+          ) : (
+            <div className="gallery-zoom-stage">
+              <Spinner large />
+            </div>
+          )}
+          {images.length > 1 && (
+            <>
+              <IconButton className="gallery-nav gallery-prev" label="Previous picture" onClick={() => step(-1)}>
+                <ChevronLeft />
+              </IconButton>
+              <IconButton className="gallery-nav gallery-next" label="Next picture" onClick={() => step(1)}>
+                <ChevronRight />
+              </IconButton>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
+}
+
+const MAX_ZOOM = 8;
+
+/**
+ * One picture filling the window, fitted whole. The scroll wheel zooms in
+ * and out around the pointer; when zoomed in, dragging moves the picture and
+ * a double-click fits it again.
+ */
+function ZoomView({ url, alt }: { url: string; alt: string }) {
+  const stage = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState({ scale: 1, x: 0, y: 0 });
+  const drag = useRef<{ id: number; x: number; y: number } | null>(null);
+
+  // Not React's onWheel: that listener is passive, and the page mustn't scroll as well.
+  useEffect(() => {
+    const el = stage.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const box = el.getBoundingClientRect();
+      const px = e.clientX - box.left;
+      const py = e.clientY - box.top;
+      const factor = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015));
+      setView((v) => {
+        const scale = Math.min(MAX_ZOOM, Math.max(1, v.scale * factor));
+        if (scale === 1) return { scale: 1, x: 0, y: 0 };
+        // Keep the point under the pointer where it is.
+        const k = scale / v.scale;
+        return clampView({ scale, x: px - (px - v.x) * k, y: py - (py - v.y) * k }, box.width, box.height);
+      });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (view.scale === 1 || e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  };
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    const dx = e.clientX - d.x;
+    const dy = e.clientY - d.y;
+    d.x = e.clientX;
+    d.y = e.clientY;
+    const box = e.currentTarget.getBoundingClientRect();
+    setView((v) => clampView({ ...v, x: v.x + dx, y: v.y + dy }, box.width, box.height));
+  };
+  const onPointerUp = () => {
+    drag.current = null;
+  };
+
+  return (
+    <div
+      ref={stage}
+      className={`gallery-zoom-stage${view.scale > 1 ? " zoomed" : ""}`}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+      onDoubleClick={() => setView({ scale: 1, x: 0, y: 0 })}
+    >
+      <img
+        src={url}
+        alt={alt}
+        draggable={false}
+        style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}
+      />
+      {view.scale > 1 && <span className="gallery-zoom-level">{Math.round(view.scale * 100)}%</span>}
+    </div>
+  );
+}
+
+/** Keeps a zoomed picture covering the stage: it can't be dragged away from the edges. */
+function clampView(v: { scale: number; x: number; y: number }, width: number, height: number) {
+  const minX = width - width * v.scale;
+  const minY = height - height * v.scale;
+  return { scale: v.scale, x: Math.min(0, Math.max(minX, v.x)), y: Math.min(0, Math.max(minY, v.y)) };
 }

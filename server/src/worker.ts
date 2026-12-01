@@ -102,6 +102,9 @@ function stringVars(env: WorkerEnv): ConfigEnv {
   return out;
 }
 
+/** Image bytes a Worker keeps in memory between requests: a few big pictures' worth. */
+const WORKER_IMAGE_CACHE_BYTES = 16 * 1024 * 1024;
+
 type Handler = (request: Request) => Promise<Response>;
 let cached: { env: WorkerEnv; handle: Handler } | null = null;
 
@@ -117,6 +120,8 @@ function apiFor(env: WorkerEnv): Handler {
       lkBaseUrl: config.lkBaseUrl,
       pageLists,
       maxSourceImageBytes: config.maxSourceImageBytes,
+      // A Worker has 128 MB of memory in all; see PageServiceOptions.imageCacheBytes.
+      imageCacheBytes: WORKER_IMAGE_CACHE_BYTES,
       assetHostAllowlist: config.assetHostAllowlist,
       allowInsecureAssetFetch: config.allowInsecureAssetFetch,
       fetchImage: createFetchImageFetcher(),
